@@ -1,13 +1,16 @@
 # heston_mc.py
 """
-Heston Stochastic Volatility Monte Carlo Simulation
-Supports QE-Milstein scheme and full-pseudo exact scheme.
-Fully deterministic with optional seeding.
-Chunked simulation for memory efficiency.
+Heston stochastic-volatility Monte Carlo.
+
+Two variance steps are implemented:
+
+* ``QE``: Andersen's quadratic-exponential scheme.
+* ``euler``: Euler-Maruyama with an absolute-value reflection so variance
+  stays non-negative. This is not an exact Heston transition. The older
+  name ``full_exact`` still selects this Euler step.
 """
 
 import numpy as np
-from numba import njit, prange
 
 
 # Core Simulation Functions
@@ -41,7 +44,7 @@ def simulate_heston_paths(
         steps: time steps
         n_paths: number of paths
         seed: random seed
-        method: "QE" (default) or "full_exact"
+        method: "QE" (default) or "euler". "full_exact" is an alias of "euler".
         
     Returns:
         S_paths: n_paths x (steps+1) array of stock paths
@@ -55,12 +58,13 @@ def simulate_heston_paths(
     
     rng = np.random.default_rng(seed)
     
-    if method.lower() == "qe":
+    name = method.lower()
+    if name == "qe":
         S_paths, v_paths = _qe_heston(S_paths, v_paths, r, kappa, theta, sigma, rho, dt, rng)
-    elif method.lower() == "full_exact":
-        S_paths, v_paths = _full_exact_heston(S_paths, v_paths, r, kappa, theta, sigma, rho, dt, rng)
+    elif name in {"euler", "full_exact"}:
+        S_paths, v_paths = _euler_reflection_heston(S_paths, v_paths, r, kappa, theta, sigma, rho, dt, rng)
     else:
-        raise ValueError("Method must be 'QE' or 'full_exact'")
+        raise ValueError("Method must be 'QE' or 'euler'")
     
     return S_paths, v_paths
 
@@ -103,9 +107,9 @@ def _qe_heston(S, v, r, kappa, theta, sigma, rho, dt, rng):
         S[:, t+1] = S[:, t] * np.exp((r - 0.5*v_next)*dt + np.sqrt(v_next*dt)*Ws)
     return S, v
 
-# Full-Pseudo Exact Scheme (full correction)
+# Euler-Maruyama with absolute-value reflection. Not an exact scheme.
 
-def _full_exact_heston(S, v, r, kappa, theta, sigma, rho, dt, rng):
+def _euler_reflection_heston(S, v, r, kappa, theta, sigma, rho, dt, rng):
     n_paths, steps_plus1 = S.shape
     steps = steps_plus1 - 1
     for t in range(steps):
@@ -119,8 +123,33 @@ def _full_exact_heston(S, v, r, kappa, theta, sigma, rho, dt, rng):
         S[:, t+1] = S[:, t]*np.exp((r - 0.5*v_next)*dt + np.sqrt(v_next*dt)*Ws)
     return S, v
 
-# Quick Unit Test
-if __name__ == "__main__":
+def price_european_call(
+    S0=100.0,
+    K=100.0,
+    r=0.03,
+    T=1.0,
+    v0=0.04,
+    kappa=2.0,
+    theta=0.04,
+    sigma=0.3,
+    rho=-0.7,
+    steps=32,
+    n_paths=4000,
+    seed=7,
+):
+    """Discounted Monte Carlo price of a European call under the QE scheme.
+
+    Returns (price, standard error).
+    """
+    stock, _variance = simulate_heston_paths(
+        S0, v0, r, kappa, theta, sigma, rho, T, steps, n_paths, seed, "QE"
+    )
+    payoff = np.maximum(stock[:, -1] - K, 0.0) * np.exp(-r * T)
+    stderr = float(payoff.std(ddof=1) / np.sqrt(n_paths))
+    return float(payoff.mean()), stderr
+
+
+def _print_demo():
     S0 = 100
     v0 = 0.04
     r = 0.03
@@ -132,15 +161,36 @@ if __name__ == "__main__":
     steps = 50
     n_paths = 1000
     seed = 42
-    
+
     print("Running QE-Milstein test...")
     S_paths, v_paths = simulate_heston_paths(S0, v0, r, kappa, theta, sigma, rho, T, steps, n_paths, seed, "QE")
     print("S_paths mean (final step):", S_paths[:, -1].mean())
     print("v_paths mean (final step):", v_paths[:, -1].mean())
-    
-    print("Running Full-Pseudo Exact test...")
-    S_paths2, v_paths2 = simulate_heston_paths(S0, v0, r, kappa, theta, sigma, rho, T, steps, n_paths, seed, "full_exact")
+
+    print("Running Euler-with-reflection test...")
+    S_paths2, v_paths2 = simulate_heston_paths(S0, v0, r, kappa, theta, sigma, rho, T, steps, n_paths, seed, "euler")
     print("S_paths2 mean (final step):", S_paths2[:, -1].mean())
     print("v_paths2 mean (final step):", v_paths2[:, -1].mean())
-    
-    print("Module 3 Heston simulation exec was successfull boiss!")
+
+
+def main(argv=None):
+    import argparse
+    import sys
+
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv:
+        _print_demo()
+        return 0
+    parser = argparse.ArgumentParser(description="Price a European call with the Heston QE scheme.")
+    parser.add_argument("--call", action="store_true", help="Print a call price and its standard error")
+    parser.add_argument("--strike", type=float, default=100.0)
+    parser.add_argument("--paths", type=int, default=4000)
+    parser.add_argument("--seed", type=int, default=7)
+    args = parser.parse_args(argv)
+    price, stderr = price_european_call(K=args.strike, n_paths=args.paths, seed=args.seed)
+    print(f"European call price {price:.4f}  stderr {stderr:.4f}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

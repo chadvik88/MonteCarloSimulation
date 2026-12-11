@@ -25,17 +25,35 @@ I heartily thanks my uncle and my friend Rishi for their extremely co-operative 
 2. *Heston Stochastic Volatility Model* — Monte Carlo simulations.
 3. *American Option Pricing* — Longstaff–Schwartz method for optimal exercise.
 4. *Interactive Dashboard* — Visualize simulations and results with Plotly.
-5. *Unit Tests* — Ensure modules run correctly and produce expected outputs.
+5. *Tests* — `python -m unittest tests.test_heston` checks that the QE paths stay finite and that the old `full_exact` name still selects the Euler step.
+## Schemes
+
+`heston_mc.py` has two variance updates. `QE` is Andersen's quadratic-exponential step. `euler` is Euler-Maruyama with an absolute-value reflection so variance cannot go negative. It is not an exact Heston transition. Calling it `full_exact` still works and runs that same Euler step.
+
 ## Try it yourself!
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/chadvik88/Heston_Longstaff_Dashboard.git
-cd Heston_Longstaff_Dashboard
+git clone https://github.com/chadvik88/MonteCarloSimulation.git
+cd MonteCarloSimulation
 ```
 
 2. Install dependencies:
-``` pip install -r requirements.txt```
+```bash
+pip install -r requirements.txt
+```
 
-3. Run the dashboard:
-```python modules/module5_dashboard.py```
+3. Run the dashboard. This simulates 5,000 paths and opens a Plotly figure:
+```bash
+python heston_longstaff_dashboard.py
+```
+
+4. Price a European call with the QE scheme. This prints the price and its Monte Carlo standard error:
+```bash
+python heston_mc.py --call --strike 100 --paths 8000
+```
+
+5. Run the tests:
+```bash
+python -m unittest tests.test_heston -v
+```
