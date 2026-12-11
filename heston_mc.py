@@ -123,8 +123,33 @@ def _euler_reflection_heston(S, v, r, kappa, theta, sigma, rho, dt, rng):
         S[:, t+1] = S[:, t]*np.exp((r - 0.5*v_next)*dt + np.sqrt(v_next*dt)*Ws)
     return S, v
 
-# Quick Unit Test
-if __name__ == "__main__":
+def price_european_call(
+    S0=100.0,
+    K=100.0,
+    r=0.03,
+    T=1.0,
+    v0=0.04,
+    kappa=2.0,
+    theta=0.04,
+    sigma=0.3,
+    rho=-0.7,
+    steps=32,
+    n_paths=4000,
+    seed=7,
+):
+    """Discounted Monte Carlo price of a European call under the QE scheme.
+
+    Returns (price, standard error).
+    """
+    stock, _variance = simulate_heston_paths(
+        S0, v0, r, kappa, theta, sigma, rho, T, steps, n_paths, seed, "QE"
+    )
+    payoff = np.maximum(stock[:, -1] - K, 0.0) * np.exp(-r * T)
+    stderr = float(payoff.std(ddof=1) / np.sqrt(n_paths))
+    return float(payoff.mean()), stderr
+
+
+def _print_demo():
     S0 = 100
     v0 = 0.04
     r = 0.03
@@ -136,13 +161,36 @@ if __name__ == "__main__":
     steps = 50
     n_paths = 1000
     seed = 42
-    
+
     print("Running QE-Milstein test...")
     S_paths, v_paths = simulate_heston_paths(S0, v0, r, kappa, theta, sigma, rho, T, steps, n_paths, seed, "QE")
     print("S_paths mean (final step):", S_paths[:, -1].mean())
     print("v_paths mean (final step):", v_paths[:, -1].mean())
-    
+
     print("Running Euler-with-reflection test...")
     S_paths2, v_paths2 = simulate_heston_paths(S0, v0, r, kappa, theta, sigma, rho, T, steps, n_paths, seed, "euler")
     print("S_paths2 mean (final step):", S_paths2[:, -1].mean())
     print("v_paths2 mean (final step):", v_paths2[:, -1].mean())
+
+
+def main(argv=None):
+    import argparse
+    import sys
+
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv:
+        _print_demo()
+        return 0
+    parser = argparse.ArgumentParser(description="Price a European call with the Heston QE scheme.")
+    parser.add_argument("--call", action="store_true", help="Print a call price and its standard error")
+    parser.add_argument("--strike", type=float, default=100.0)
+    parser.add_argument("--paths", type=int, default=4000)
+    parser.add_argument("--seed", type=int, default=7)
+    args = parser.parse_args(argv)
+    price, stderr = price_european_call(K=args.strike, n_paths=args.paths, seed=args.seed)
+    print(f"European call price {price:.4f}  stderr {stderr:.4f}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

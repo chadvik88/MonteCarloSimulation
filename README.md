@@ -48,7 +48,12 @@ pip install -r requirements.txt
 python heston_longstaff_dashboard.py
 ```
 
-4. Run the tests:
+4. Price a European call with the QE scheme. This prints the price and its Monte Carlo standard error:
+```bash
+python heston_mc.py --call --strike 100 --paths 8000
+```
+
+5. Run the tests:
 ```bash
 python -m unittest tests.test_heston -v
 ```
